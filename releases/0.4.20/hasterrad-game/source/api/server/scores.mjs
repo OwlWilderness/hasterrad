@@ -52,6 +52,7 @@ export class Scores {
   const issuer='https://www.remilia.net/oidc/realms/remilia';
   if(user.provider==='remilianet'&&user.id.startsWith(issuer+'#')&&user.id.length>issuer.length+1)return ['remilianet',issuer,user.id.slice(issuer.length+1),user.displayName];
   if(user.provider==='ethereum'&&/^ethereum:1:0x[0-9a-fA-F]{40}$/.test(user.id))return ['ethereum','eip155',user.id.slice('ethereum:1:'.length).toLowerCase(),user.displayName];
+  if(user.provider==='radsigdor'&&/^radsigdor:v1:[a-f0-9]{64}$/.test(user.id))return ['radsigdor','oidc-pairwise-v1',user.id.slice('radsigdor:v1:'.length),user.displayName];
   requireAuth(false,401,'unsupported_score_identity');
  }
  user(user,create=false){const [provider,issuer,subject,label]=this.identity(user);let row=this.get('SELECT id FROM users WHERE provider=? AND issuer=? AND subject=?',provider,issuer,subject);

@@ -10,7 +10,7 @@ import {confirmedEnsName} from '../../hasterrad-game/source/api/server/ens.mjs';
 
 const binary = process.env.HASTERRAD_TEST_CHROMIUM;
 
-for (const route of ['/', '/asteroids.html']) test(`real browser ${route}: ENS, private history, account transitions, stale responses and public board`, {skip:!binary, timeout:30000}, async t => {
+for (const route of ['/', '/asteroids.html']) for (const phone of [false,true]) test(`real browser ${route} ${phone?'phone touch':'desktop'}: ENS, private history, account transitions, stale responses and public board`, {skip:!binary, timeout:30000}, async t => {
   const address='0x1234567890abcdef1234567890abcdef1234abcd';
   const name='pilot-fixture.eth';
   const walletOwner={provider:'ethereum',id:`ethereum:1:${address}`,displayName:address,address,chainId:1};
@@ -29,7 +29,9 @@ for (const route of ['/', '/asteroids.html']) test(`real browser ${route}: ENS, 
   app.context.resolveEns=addr=>confirmedEnsName({getEnsName:async()=>name,getEnsAddress:async()=>address},addr);
   seed(owner,'a-old',1280,1700006399.999);
   seed(owner,'a-new',12,1700006400.5,'verified',1000);
-  for(let i=0;i<10;i++)seed(owner,`a-fixture-${i}`,i,1699990000);
+  for(let i=0;i<10;i++)seed(owner,`a-fixture-${i}`,i,1699990000+i);
+  seed(owner,'a-unverified',9777,1700006410,'legacy');
+  seed(owner,'a-unfinished',9888,1700006420,'unfinished');
   seed({...other,displayName:'SyntheticLongPilotName'.repeat(8)},'b',43,1700000200);
   const browser = spawn(binary, ['--headless=new','--disable-background-networking','--disable-component-update',
     '--disable-sync','--no-first-run','--no-default-browser-check','--remote-debugging-pipe',
@@ -75,6 +77,10 @@ for (const route of ['/', '/asteroids.html']) test(`real browser ${route}: ENS, 
     };
     const version=await command('Browser.getVersion');
     t.diagnostic(`${version.product} via ${binary}`);
+    const viewport=(width,height)=>send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:phone});
+    const inputViewport=()=>viewport(...(phone?[390,844]:[1280,900]));
+    await inputViewport();
+    if(phone)await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
     await send('Page.enable');
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
       window.historyHarnessReady=true;
@@ -154,15 +160,17 @@ for (const route of ['/', '/asteroids.html']) test(`real browser ${route}: ENS, 
     const rows=`[...document.querySelectorAll('#personal-history-list tbody tr')].map(el=>[...el.cells].map(cell=>cell.textContent).join(' · '))`;
     async function checkColumns(id){
       for(const width of [1100,360]){
-        await send('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});
+        await viewport(width,800);
         assert.equal(await run(`(() => {
           const scroller=document.getElementById('${id}');
-          const [,score,level]=scroller.querySelectorAll('td');
-          const [,scoreHead,levelHead]=scroller.querySelectorAll('th');
+          const [score,level]=scroller.querySelectorAll('td');
+          const [scoreHead,levelHead]=scroller.querySelectorAll('th');
+          const row=scroller.querySelector('tbody tr');
           const right=el=>el.getBoundingClientRect().right;
           return scroller.clientWidth>0 && scroller.scrollWidth<=scroller.clientWidth &&
             right(score)===right(scoreHead) && right(level)===right(levelHead) &&
-            getComputedStyle(score).textAlign==='right' && getComputedStyle(level).textAlign==='right';
+            getComputedStyle(score).textAlign==='right' && getComputedStyle(level).textAlign==='right' &&
+            row.getBoundingClientRect().height>=26 && parseFloat(getComputedStyle(score).fontSize)>=12;
         })()`),true,`${id}: aligned score columns at ${width}px`);
       }
     }
@@ -171,7 +179,7 @@ for (const route of ['/', '/asteroids.html']) test(`real browser ${route}: ENS, 
       if(!evidence)return;
       await mkdir(evidence,{recursive:true});
       for(const width of [1100,360]){
-        await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+        await viewport(width,900);
         await run(`(() => {
           document.getElementById('${id}').scrollIntoView({block:'center'});
           const tag=document.createElement('aside'); tag.id='fixture-caption';
@@ -180,13 +188,13 @@ for (const route of ['/', '/asteroids.html']) test(`real browser ${route}: ENS, 
           document.body.append(tag);
         })()`);
         const {data}=await send('Page.captureScreenshot',{format:'png'});
-        await writeFile(join(evidence,`${route==='/'?'home':'asteroids'}-${which}-${width}.png`),Buffer.from(data,'base64'));
+        await writeFile(join(evidence,`${route==='/'?'home':'asteroids'}-${phone?'touch':'desktop'}-${which}-${width}.png`),Buffer.from(data,'base64'));
         await run(`document.getElementById('fixture-caption').remove()`);
       }
     }
-    async function wheelToTenth(id){
-      for(const [width,height] of [[1280,900],[390,844]]){
-        await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+    async function scrollToTenth(id,phase){
+        await inputViewport();
+        const [width,height]=phone?[390,844]:[1280,900];
         const info=await run(`(async () => {
           const list=document.getElementById('${id}');
           list.scrollIntoView({block:'center',behavior:'instant'});
@@ -195,27 +203,55 @@ for (const route of ['/', '/asteroids.html']) test(`real browser ${route}: ENS, 
           const b=list.getBoundingClientRect();
           const x=Math.round(b.left+b.width/2), y=Math.round(b.top+b.height/2);
           const hit=document.elementFromPoint(x,y);
-          window.listWheel=[];
-          list.addEventListener('wheel',event=>{window.listWheel.push({trusted:event.isTrusted,target:event.target.tagName});},{once:true,passive:true});
-          return {x,y,viewport:[innerWidth,innerHeight],hit:hit?.tagName,inside:list.contains(hit),max:list.scrollHeight-list.clientHeight};
+          window.listGesture=[];
+          list.addEventListener('${phone?'touchstart':'wheel'}',event=>{window.listGesture.push({trusted:event.isTrusted,target:event.target.tagName});},{once:true,passive:true});
+          return {x,y,viewport:[innerWidth,innerHeight],coarse:matchMedia('(pointer:coarse)').matches,hit:hit?.tagName,inside:list.contains(hit),max:list.scrollHeight-list.clientHeight};
         })()`);
         assert.deepEqual(info.viewport,[width,height]);
         assert.equal(info.inside,true,JSON.stringify(info));
+        assert.equal(info.coarse,phone);
         assert.ok(info.max>0);
         const {x,y}=info;
-        await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
-        await send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:800});
+        if(phone){
+          await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+          for(let dy=20;dy<=280;dy+=20)await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y-dy}]});
+          await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        }else{
+          await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+          await send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:800});
+        }
         const reached=`(() => {
           const el=document.getElementById('${id}');const view=el.getBoundingClientRect();
           const row=el.querySelector('tbody tr:nth-child(10)').getBoundingClientRect(); const head=el.querySelector('th').getBoundingClientRect();
-          return window.listWheel.some(e=>e.trusted) && el.scrollTop>=el.scrollHeight-el.clientHeight-1 && row.top>=Math.max(0,view.top,head.bottom)-1 && row.bottom<=Math.min(view.bottom,innerHeight)+1;
+          return window.listGesture.some(e=>e.trusted) && el.scrollTop>=el.scrollHeight-el.clientHeight-1 && row.top>=Math.max(0,view.top,head.bottom)-1 && row.bottom<=Math.min(view.bottom,innerHeight)+1;
         })()`;
         try { await wait(reached); } finally {
-          const state=await run(`({events:window.listWheel,top:document.getElementById('${id}').scrollTop})`);
-          t.diagnostic(`wheel ${width}x${height} ${id}: ${JSON.stringify({...info,...state})}`);
+          const state=await run(`({events:window.listGesture,top:document.getElementById('${id}').scrollTop})`);
+          t.diagnostic(`${phase} ${phone?'touch':'wheel'} ${width}x${height} ${id}: ${JSON.stringify({...info,...state})}`);
         }
-        // Reset only after checking the native gesture; screenshots should start at row one.
+        await snapshot(`${phase}-tenth-row`);
         await run(`document.getElementById('${id}').scrollTop=0`);
+    }
+    async function snapshot(which){
+      const evidence=process.env.HASTERRAD_TEST_SCREENSHOTS;
+      if(!evidence)return;
+      await mkdir(evidence,{recursive:true});
+      const {data}=await send('Page.captureScreenshot',{format:'png'});
+      await writeFile(join(evidence,`${route==='/'?'home':'asteroids'}-${phone?'touch':'desktop'}-${which}.png`),Buffer.from(data,'base64'));
+    }
+    async function click(selector){
+      const {x,y,hit}=await run(`(() => {
+        const button=document.querySelector(${JSON.stringify(selector)});button.scrollIntoView({block:'nearest'});
+        const r=button.getBoundingClientRect(), x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);
+        return {x,y,hit:button.contains(document.elementFromPoint(x,y))};
+      })()`);
+      assert.equal(hit,true,`${selector} must be a native hit target`);
+      if(phone){
+        await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+        await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      }else{
+        await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,x,y});
+        await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x,y});
       }
     }
     const status=`document.querySelector('#personal-history-status').textContent`;
@@ -244,7 +280,7 @@ for (const route of ['/', '/asteroids.html']) test(`real browser ${route}: ENS, 
     async function checkInitialLayout() {
       const results=[];
       for (const [width,height] of [[1100,800],[360,800],[320,640]]) {
-        await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+        await viewport(width,height);
         const observed=await run(`(() => {
           const pub=document.querySelector('#leaderboard-list').closest('section'), mine=${history}, overlay=document.querySelector('#overlay');
           const p=pub.getBoundingClientRect(), m=mine.getBoundingClientRect(), view=overlay.getBoundingClientRect();
@@ -257,7 +293,7 @@ for (const route of ['/', '/asteroids.html']) test(`real browser ${route}: ENS, 
             passive:!pub.querySelector('li :is(a,button,[tabindex],[role=button],[onclick])')&&!document.getElementById('player-scores'),
             noPublicDates:!pub.querySelector('time')&&!document.querySelector('.hud time'),
             longNameFits:[...pub.querySelectorAll('.board-name')].some(e=>e.scrollWidth>e.clientWidth&&getComputedStyle(e).textOverflow==='ellipsis')&&name.clientWidth>0,
-            dates:dates.slice(0,2).map(e=>[e.textContent,e.getAttribute('datetime')]), count:dates.length};
+            dateCount:dates.length, count:mine.querySelectorAll('tbody tr').length};
         })()`);
         t.diagnostic(`initial ${width}x${height}: ${JSON.stringify(observed)}`);
         if(!observed.atInitialScroll)t.diagnostic(await run(`JSON.stringify((()=>{
@@ -270,23 +306,25 @@ for (const route of ['/', '/asteroids.html']) test(`real browser ${route}: ENS, 
           await mkdir(evidence,{recursive:true});
           await run(`(() => {const tag=document.createElement('aside');tag.id='fixture-caption';tag.textContent='SYNTHETIC SAMPLE DATA';tag.style.cssText='position:fixed;bottom:8px;left:8px;z-index:9999;padding:6px 8px;background:#15281c;color:#fff;font:12px monospace;pointer-events:none';document.body.append(tag);})()`);
           const {data}=await send('Page.captureScreenshot',{format:'png'});
-          await writeFile(join(evidence,`${route==='/'?'home':'asteroids'}-initial-${width}.png`),Buffer.from(data,'base64'));
+          await writeFile(join(evidence,`${route==='/'?'home':'asteroids'}-${phone?'touch':'desktop'}-initial-${width}.png`),Buffer.from(data,'base64'));
           await run(`document.getElementById('fixture-caption').remove()`);
         }
       }
       for (const [width,observed] of results) assert.deepEqual(observed,{
         sideBySide:width===1100,mineFirst:width<700,atInitialScroll:true,compact:true,noOverflow:true,passive:true,noPublicDates:true,longNameFits:true,
-        dates:[['2023-11-15','2023-11-15T00:00:00.500Z'],['2023-11-14','2023-11-14T23:59:59.999Z']],count:10,
+        dateCount:0,count:10,
       },`initial scoreboard layout at ${width}px`);
     }
     await checkInitialLayout();
-    assert.deepEqual(await run(`[...document.querySelectorAll('#personal-history th')].map(el=>el.textContent)`),['Date','Score','Level']);
-    assert.deepEqual((await run(rows)).slice(0,2),['2023-11-15 · 12 · 1,000','2023-11-14 · 1,280 · 2']);
+    assert.deepEqual(await run(`[...document.querySelectorAll('#personal-history th')].map(el=>el.textContent)`),['Score','Level']);
+    assert.deepEqual(await run(rows),['12 · 1,000','1,280 · 2', ...[9,8,7,6,5,4,3,2].map(score=>`${score} · 2`)]);
+    await checkColumns('personal-history-list');
+    await scrollToTenth('personal-history-list','ready');
     await run(`document.querySelector('#leaderboard-list li').click()`);
     assert.equal(await run(`!window.publicDetailRead`),true);
     const chart=`document.querySelector('#eth-chart')`;
     const market=`document.querySelector('#eth-market-box')`;
-    await send('Emulation.setDeviceMetricsOverride',{width:1100,height:800,deviceScaleFactor:1,mobile:false});
+    await viewport(1100,800);
     await wait(`!${chart}?.hasAttribute('hidden') && ['price','rsi','macd','signal'].every(name=>${chart}?.querySelector('[data-trace="'+name+'"][d]')) && ${market}?.textContent.includes('$1,812.50')`);
     assert.match(await run(`${market}.textContent`),/24h \+1\.00%/);
     assert.equal(await run(`(() => {
@@ -295,20 +333,20 @@ for (const route of ['/', '/asteroids.html']) test(`real browser ${route}: ENS, 
         getComputedStyle(${chart}).pointerEvents==='none' && ${chart}.getAttribute('aria-hidden')==='true' &&
         field.parentElement.contains(box) && box.getBoundingClientRect().top>=document.querySelector('.hud').getBoundingClientRect().bottom;
     })()`),true);
-    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
+    await viewport(390,844);
     assert.equal(await run(`${market}.getBoundingClientRect().height>0 && !${chart}.hasAttribute('hidden')`),true);
-    await send('Emulation.setDeviceMetricsOverride',{width:1200,height:850,deviceScaleFactor:1,mobile:false});
-    await run(`document.querySelector('#start').click()`);
+    await inputViewport();
+    await click('#start');
     await wait(`document.querySelector('#overlay').hidden && !document.querySelector('#pause').disabled`);
     if(process.env.HASTERRAD_TEST_SCREENSHOTS){
       const evidence=process.env.HASTERRAD_TEST_SCREENSHOTS;
       await mkdir(evidence,{recursive:true});
       await run(`(() => {const tag=document.createElement('aside');tag.id='market-fixture-caption';tag.textContent='SYNTHETIC MARKET DATA';tag.style.cssText='position:fixed;bottom:12px;left:12px;z-index:9999;padding:5px;background:#101813;color:white;font:12px monospace';document.body.append(tag);})()`);
       const {data}=await send('Page.captureScreenshot',{format:'png'});
-      await writeFile(join(evidence,`${route==='/'?'home':'asteroids'}-eth-market.png`),Buffer.from(data,'base64'));
+      await writeFile(join(evidence,`${route==='/'?'home':'asteroids'}-${phone?'touch':'desktop'}-eth-market.png`),Buffer.from(data,'base64'));
       await run(`document.querySelector('#market-fixture-caption').remove()`);
     }
-    await run(`document.querySelector('#pause').click()`);
+    await click('#pause');
     await wait(`!document.querySelector('#overlay').hidden && /Resume/.test(document.querySelector('#pause').textContent)`);
     await run(`window.marketOffline=true; ${focus}`);
     await wait(`${chart}.hasAttribute('hidden') && !${market}.hidden && ${market}.textContent.includes('Unavailable')`);
@@ -317,11 +355,11 @@ for (const route of ['/', '/asteroids.html']) test(`real browser ${route}: ENS, 
     assert.equal(await run(`getComputedStyle(${history}).display !== 'none'`),true);
     assert.equal(await run(`${history}.querySelectorAll('summary,details').length`),0);
     assert.equal(await run(`(() => { const el=document.querySelector('#personal-history-list');return el.scrollHeight>el.clientHeight && el.clientHeight>0; })()`),true);
-    assert.deepEqual(await run(`[...document.querySelectorAll('#personal-history th')].map(el=>el.textContent)`),['Date','Score','Level']);
+    assert.deepEqual(await run(`[...document.querySelectorAll('#personal-history th')].map(el=>el.textContent)`),['Score','Level']);
     assert.equal(await run(`${history}.querySelectorAll('button:not([hidden])').length`),0);
     await checkColumns('personal-history-list');
     await captureScores('personal-history','private-history');
-    await wheelToTenth('personal-history-list');
+    await scrollToTenth('personal-history-list','paused');
     assert.equal(await run(`${rows}.length`),10);
     await run(`window.releaseHistory=null; window.releaseEns=null; window.holdNext=true; window.holdEns=true; window.holdMarket=true; ${focus}`);
     await wait(`typeof window.releaseHistory==='function' && typeof window.releaseEns==='function' && typeof window.releaseMarket==='function'`);
@@ -343,13 +381,16 @@ for (const route of ['/', '/asteroids.html']) test(`real browser ${route}: ENS, 
     await wait(`${rows}.length===10`);
     await run(`window.releaseHistory=null; window.releaseMarket=null; window.holdNext=true; window.holdMarket=true; ${focus}`);
     await wait(`!window.holdNext && typeof window.releaseHistory==='function' && typeof window.releaseMarket==='function'`);
-    await run(`document.querySelector('#account-logout').click()`);
+    await click('#account-logout');
     await wait(`${history}.hidden && ${rows}.length===0 && document.querySelector('#account-status').textContent==='Guest'`);
     await run(`window.releaseHistory(); window.releaseMarket(); new Promise(resolve=>setTimeout(resolve,100))`);
     assert.deepEqual(await run(rows),[]);
     assert.equal(await run(`${history}.hidden`),true);
     assert.equal(await run(`document.querySelector('#leaderboard-list').textContent`),board);
     assert.equal(await run(`${chart}.hasAttribute('hidden') && ${market}.hidden`),true);
+    assert.equal(await run(`fetch('/api/me/score-history',{cache:'no-store'}).then(response=>response.status)`),401);
+    t.diagnostic('Native sign-out cleared the history DOM, preserved Top Five and returned HTTP 401 for private history.');
+    await snapshot('signed-out');
   } finally {
     browser.kill();
     await exited;

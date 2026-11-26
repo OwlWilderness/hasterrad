@@ -5,3 +5,7 @@
 .hasterrad-auth :focus-visible { outline:3px solid #efff87; outline-offset:3px; }
 .hasterrad-auth h2 { font-size:1.4rem; }
 @media(max-width:480px) { .hasterrad-auth {inset:1rem; max-height:calc(100dvh - 2rem); padding:1rem;} }
+.account-controls #shared-login-open { grid-row:1; grid-column:4; justify-self:start; font-size:11px; color:#d9f9eb; }
+.account-controls #shared-login-open[hidden], .hasterrad-auth [hidden] { display:none; }
+.shared-login-body { min-width:0; }
+.shared-login-body radsigdor-login { --radsigdor-bg:#081411; --radsigdor-text:#e6fff1; --radsigdor-muted:#a9c9ba; --radsigdor-border:#547a6a; --radsigdor-accent:#72e5b4; --radsigdor-focus:#efff87; }

@@ -1,6 +1,7 @@
 // Importing a failed wallet bundle never affects flight.
 import {mountHistory} from './personal-history.mjs';
 import {mountPlayfield} from './playfield-modules.mjs';
+import {bindSharedLogin} from './shared-login/host.mjs';
 export function installInputShield(doc, win, isOpen) {
   const keydown=event=>{if(isOpen()||doc.querySelector('[data-rk] [role="dialog"]'))event.stopPropagation();};
   doc.addEventListener('keydown',keydown);
@@ -20,7 +21,7 @@ export async function mountAccount({document:doc=globalThis.document,window:win=
   const standalone=doc.createElement('a');standalone.href=new URL('/',win.location.origin).href;standalone.target='_blank';standalone.rel='noopener';standalone.textContent='Open standalone game ↗';modal.append(standalone);
   const close=doc.createElement('button');close.type='button';close.textContent='Return to flight';modal.append(close);doc.body.append(modal);
   let walletMounted=false,walletLoading=false,walletHandle,lastFocus,channel;
-  let suspended=false;
+  let suspended=false,sharedDialog=false;
   const history=mountHistory(doc,win,()=>refreshHistory());
   const playfield=mountPlayfield(doc,win);
   const refreshHistory=()=>{history.clear(!doc.hidden&&!!auth.state.session?.authenticated);return auth.refresh();};
@@ -36,7 +37,7 @@ export async function mountAccount({document:doc=globalThis.document,window:win=
     const user=state.session?.authenticated?state.session.user:null;
     const address=user?.provider==='ethereum'&&/^ethereum:1:(0x[0-9a-fA-F]{40})$/.exec(user.id)?.[1];
     const label=address?`${address.slice(0,6)}…${address.slice(-4)}`:user?.displayName;
-    setLabel(state.revoking?'Signing out…':state.error?'Account unavailable · guest':user?`${user.provider}: ${label}`:'Guest',state.error);
+    setLabel(state.revoking?'Signing out…':state.status==='loading'?'Checking account…':state.error?'Account unavailable · guest':user?.provider==='radsigdor'?label:user?`${user.provider}: ${label}`:'Guest',state.error);
     if(address&&!state.revoking&&!state.error){
       // Don't put optional display data on the AuthSession request queue.
       win.fetch('/api/wallet/display-name',{credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3500)})
@@ -49,18 +50,23 @@ export async function mountAccount({document:doc=globalThis.document,window:win=
       button.disabled=!data?.providers[name]||state.revoking||(name==='wallet'&&walletLoading);
       button.title=!data?.providers[name]?`${label} · unavailable: provider is not configured`:`${label} · optional sign in`;
     }
-    logout.disabled=state.revoking;logout.hidden=!state.session?.authenticated&&!state.error&&!state.revoking;
+    logout.disabled=state.revoking;logout.hidden=(win.self===win.top&&data?.sharedLogin===true&&(!user||user.provider==='radsigdor'))||(!state.session?.authenticated&&!state.error&&!state.revoking);
     const logoutLabel=state.error?'Retry sign out':'Sign out';
     logout.setAttribute('aria-label',logoutLabel);logout.title=logoutLabel;
+    shared.update(state);
   }});
   const shield=installInputShield(doc,win,()=>!modal.hidden),background=new Map();
-  const show=(opener=doc.activeElement)=>{
+  const show=(opener=doc.activeElement,mode='wallet')=>{
     if(!modal.hidden)return;
+    sharedDialog=mode==='shared';
+    status.hidden=guidance.hidden=standalone.hidden=sharedDialog;
+    if(sharedDialog){heading.textContent='Shared login';void shared.open(modal,close);}
     lastFocus=opener;shield.release();modal.hidden=false;
     for(const sibling of doc.body.children)if(sibling!==modal){background.set(sibling,sibling.inert);sibling.inert=true;}
     close.focus();
   };
-  const hide=()=>{modal.hidden=true;for(const [sibling,inert] of background)sibling.inert=inert;background.clear();(lastFocus||wallet).focus();};
+  const hide=()=>{modal.hidden=true;shared.hide();if(sharedDialog)heading.textContent='Ethereum wallet';sharedDialog=false;for(const [sibling,inert] of background)sibling.inert=inert;background.clear();(lastFocus||wallet).focus();};
+  const shared=bindSharedLogin({doc,win,panel,auth,show:opener=>show(opener,'shared')});
   const embedded=()=>win.self!==win.top;
   const act=(button,action)=>button.addEventListener('click',()=>Promise.resolve().then(action).catch(()=>{show(button);status.textContent=auth.state.error||'Account action unavailable or cancelled. Guest flight still works.';}));
   const provider=async(name,opener)=>{
@@ -90,6 +96,11 @@ export async function mountAccount({document:doc=globalThis.document,window:win=
     if(modal.hidden||doc.querySelector('[data-rk] [role="dialog"]'))return;
     if(event.key==='Escape'){event.preventDefault();hide();}
     if(event.key==='Tab'){
+      if(sharedDialog){
+        if(doc.activeElement===close){event.preventDefault();if(!shared.focusEdge(event.shiftKey))close.focus();}
+        else if(event.shiftKey&&shared.firstFocused()){event.preventDefault();close.focus();}
+        return;
+      }
       const list=[...modal.querySelectorAll('button:not([hidden]):not(:disabled),a[href],input:not(:disabled),[tabindex="0"]')],first=list[0],last=list.at(-1);
       if(event.shiftKey&&doc.activeElement===first){event.preventDefault();last?.focus();}
       else if(!event.shiftKey&&doc.activeElement===last){event.preventDefault();first?.focus();}
@@ -107,6 +118,7 @@ export async function mountAccount({document:doc=globalThis.document,window:win=
   win.addEventListener('pagehide',()=>{suspended=true;playfield.clear();history.clear();});
   win.addEventListener('pageshow',event=>{suspended=false;if(event.persisted)void recheck();});
   if((await auth.refresh())?.authenticated)auth.signedIn?.();
+  shared.openAfterFallback();
   return {auth,show,hide,modal};
 }
 if(typeof document!=='undefined')mountAccount().catch(()=>{});

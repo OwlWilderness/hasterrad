@@ -1,0 +1,14 @@
+# Artwork and notices
+
+The account area adapts the provider order, icon-first targets, status line, and explicit logout glyph in Hasterrad 0.4.20, checked against `hasterrad-publish-0420` commit `63774f40b58d4752bf8c4ad95f3b9dcdf68ef6c0`, `releases/0.4.20/hasterrad-game/source/api/public/{index.html,assets/asteroids.css,assets/account-shell.mjs}`. It does not reuse the game's wallet integration or authentication logic.
+
+| Asset | Donor location | SHA-256 |
+|---|---|---|
+| `assets/urbit.svg` | Hasterrad `assets/brands/urbit.svg`, unchanged | `1b92f79b69887418406daa01040c8de36a5e18ac7e9355e04c761af69106756b` |
+| `assets/remilia.png` | Hasterrad `assets/brands/remilia.png`, unchanged | `9175dcab36df52855f523d7c897d7bdf1e1ad04c28ac0e7a09ee63ff987ec50a` |
+| `assets/ethereum.svg` | Hasterrad `assets/brands/ethereum.svg`, unchanged | `7320e64e211db747308cc3e546e5360d42f3790b7a14fba0504573790e17f124` |
+| `assets/sign-out.svg` | Hasterrad inline sign-out SVG in `index.html`, standalone with explicit stroke | `2842378b0009ae4462a87c322b709c359b044f263a981bbaf634e9d67011f09d` |
+| `assets/quantumtekh.svg` | `quantumtekh-com/public/assets/circular-wordmark.svg` at `2e27a5bdb0c3ad17af990a79b228bbeab98a88d2`, unchanged; fixture header only | `3de3104c783f6cd6eccc56ef7bbe42ca3668aacbbe71f70a7cccea1eeacaab0f` |
+
+- See [the unchanged provider artwork notice](assets/NOTICES.txt) for official source pointers and third-party rights. No endorsement is implied. Hasterrad's [MIT notice](assets/HASTERRAD-MIT.txt) applies to donor original UI only to the extent of the licensor's rights; it excludes provider artwork and marks. Urbit and Remilia notice retention is not a redistribution grant. Quantumtekh artwork remains Quantumtekh branding; no license is inferred from its presence. Review rights before distributing these marks outside the approved context.
+- No donor wallet bundles, remote brand requests, dependencies or fonts are shipped by the runtime widget. Playwright is test-only.

@@ -8,7 +8,8 @@
   const providerIcons=Object.freeze({
     urbit:Object.freeze({src:'assets/brands/urbit.svg',alt:'Urbit'}),
     remilianet:Object.freeze({src:'assets/brands/remilia.png',alt:'RemiliaNET'}),
-    ethereum:Object.freeze({src:'assets/brands/ethereum.svg',alt:'Ethereum'})
+    ethereum:Object.freeze({src:'assets/brands/ethereum.svg',alt:'Ethereum'}),
+    radsigdor:Object.freeze({src:'assets/shared-login/account.svg',alt:'Shared login'})
   });
   async function request(path, data, csrf, {controller=new AbortController(),publicRead=false}={}) {
     const timer = setTimeout(() => controller.abort(), 3500);

@@ -16,6 +16,9 @@
   const reducedMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)').matches : false;
   const stars = Array.from({ length: 65 }, (_, i) => ({ x: ((i * 137.508) % 997) / 997,
     y: ((i * i * 31.13) % 991) / 991, alpha: 0.1 + (i % 4) * 0.055 }));
+  function resetSimulationClock() {
+    accumulator = 0; last = performance.now();
+  }
   function resize() {
     const box = canvas.getBoundingClientRect();
     if (box.width <= 0 || box.height <= 0) return;
@@ -85,7 +88,7 @@
         game.start(run?.seed);
         if(run&&(currentW!==run.width||currentH!==run.height))window.AsteroidsCore.resizeGame(state,currentW,currentH);
       }
-      accumulator = 0; last = performance.now(); sync(); canvas.focus();
+      resetSimulationClock(); sync(); canvas.focus();
       $('announcement').textContent = `Level ${state.wave}. ${state.lives} ships.`;
     };
     if (state.mode !== 'paused' && window.HasterradScores) {
@@ -95,7 +98,7 @@
   }
   function togglePause() {
     if (!['playing', 'paused'].includes(state.mode)) return;
-    game.pause(); release(); sync();
+    game.pause(); resetSimulationClock(); release(); sync();
     if (state.mode === 'paused') $('start').focus(); else canvas.focus();
     $('announcement').textContent = state.mode === 'paused' ? 'Paused.' : 'Flight resumed.';
   }
@@ -291,8 +294,10 @@
     radius: 25 + (i % 3) * 19, angle: i, vertices: Array.from({ length: 11 }, (__, j) => 0.72 + ((i * 7 + j * 3) % 9) / 32)
   }));
   function frame(now) {
-    accumulator += Math.min(Math.max(0, (now - last) / 1000), 0.08); last = now;
     const oldMode = state.mode, oldWave = state.wave, oldLives = state.lives;
+    // Rendering continues while paused, but paused wall time is not simulation debt.
+    if (oldMode === 'playing') accumulator += Math.min(Math.max(0, (now - last) / 1000), 0.08);
+    last = now;
     const controls = input();
     while (accumulator >= 1 / 120 && state.mode === 'playing') {
       // Keep even very short taps; consume each edge once, not each substep.

@@ -10,11 +10,11 @@ export class AuthSession {
   settled() { return this.tail; }
   reconcile() {
     ++this.epoch; this.attempt = null; this.pendingNonce = null;
-    this.emit({session:null,status:'loading'});
     return this.refresh();
   }
-  async request(path, body, text = false) {
-    const options = {credentials:'same-origin', cache:'no-store', redirect:'error', signal:AbortSignal.timeout(12000)};
+  async request(path, body, text = false, signal, updateCsrf = true) {
+    const timeout=AbortSignal.timeout(12000);
+    const options = {credentials:'same-origin', cache:'no-store', redirect:'error', signal:signal?AbortSignal.any([signal,timeout]):timeout};
     if (body !== undefined) {
       if (!this.csrf) throw Error('Session unavailable. Retry account status.');
       Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':this.csrf},body:JSON.stringify(body)});
@@ -22,31 +22,42 @@ export class AuthSession {
     const response = await this.fetcher(path, options);
     if (!response.ok) throw Error('Account service refused the request. Retry or continue as guest.');
     const data = await (text ? response.text() : response.json());
-    if (!text && data.csrf) this.csrf = data.csrf;
+    if (updateCsrf && !text && data.csrf) this.csrf = data.csrf;
     return data;
   }
   validate(data) {
     if (typeof data?.authenticated !== 'boolean' || typeof data.csrf !== 'string' || !data.providers || !data.wallet ||
-        (data.authenticated && (!data.user || !['urbit','remilianet','ethereum'].includes(data.user.provider) || typeof data.user.id !== 'string' || typeof data.user.displayName !== 'string'))) {
+        (data.authenticated && (!data.user || !['urbit','remilianet','ethereum','radsigdor'].includes(data.user.provider) || typeof data.user.id !== 'string' || typeof data.user.displayName !== 'string' || (data.user.provider==='radsigdor'&&data.sharedLogin!==true)))) {
       throw Error('Account service response is unavailable or incompatible.');
     }
     return data;
   }
   async refresh() {
+    if(this.blocked)return null;
+    this.passive?.abort();
+    const check=this.passive=new AbortController();
     const epoch = this.epoch;
-    return this.enqueue(async () => {
+    // Passive reads can supersede one another, but never run through a wallet/logout mutation.
+    this.emit({session:null,status:'loading',error:null});
+    return this.tail.then(async () => {
+      if(check.signal.aborted||epoch!==this.epoch||this.blocked)return null;
       try {
-        const data = this.validate(await this.request('/api/session'));
-        if (epoch !== this.epoch || this.blocked) return null;
+        const data = this.validate(await this.request('/api/session',undefined,false,check.signal,false));
+        if (check.signal.aborted||epoch !== this.epoch || this.blocked) return null;
         if (data.authenticated && data.user.provider === 'ethereum' && this.connection.status === 'connected' && !this.matches(data.user)) {
           this.invalidate(); return null;
         }
+        this.csrf=data.csrf;this.config=data;
         this.emit({session:data,status:data.authenticated?'authenticated':'unauthenticated',error:null}); return data;
       } catch (_) {
-        if (epoch === this.epoch) this.emit({session:null,status:'unauthenticated',error:'Account service unavailable. Guest flight and device-local best still work.'});
+        if (!check.signal.aborted&&epoch === this.epoch) this.emit({session:null,status:'unauthenticated',error:'Account service unavailable. Guest flight and device-local best still work.'});
         return null;
       }
     });
+  }
+  startSharedLogin(attempt,signal) {
+    if(this.blocked||this.state.session?.authenticated!==false||this.state.session.sharedLogin!==true)throw Error('Shared login unavailable');
+    return this.request('/api/shared-login/start',{attempt},false,signal,false);
   }
   matches(user) { return this.connection.status === 'connected' && user.chainId === this.connection.chainId && user.address?.toLowerCase() === this.connection.address?.toLowerCase(); }
   observe(connection) {
@@ -61,6 +72,7 @@ export class AuthSession {
   }
   invalidate() { this.logout().catch(() => {}); }
   logout() {
+    this.passive?.abort();
     ++this.epoch; this.attempt = null; this.pendingNonce = null; this.blocked = true;
     this.emit({session:null,status:'unauthenticated',revoking:true,error:null});
     return this.enqueue(async () => {

@@ -27,15 +27,9 @@ export function mountHistory(doc, win, retry) {
       const rows=scores.map(row=>{
         if(!Number.isSafeInteger(row?.score)||row.score<0||!Number.isSafeInteger(row.level)||row.level<1)throw Error('invalid score');
         const entry=doc.createElement('tr');
-        const cell=doc.createElement('td');
-        // Use UTC so a stored finish maps to the same date on every device.
-        const finished=Number.isSafeInteger(row.finishedAt)&&row.finishedAt>0?new Date(row.finishedAt):null;
-        if(finished&&Number.isFinite(finished.getTime())){
-          const time=doc.createElement('time');
-          time.dateTime=finished.toISOString();time.textContent=time.dateTime.split('T')[0];cell.append(time);
-        }else cell.textContent='—';
-        entry.append(cell);
-        for(const value of [row.score,row.level]){const cell=doc.createElement('td');cell.textContent=value.toLocaleString();entry.append(cell);}
+        for(const value of [row.score,row.level]){
+          const cell=doc.createElement('td');cell.textContent=value.toLocaleString('en-US');entry.append(cell);
+        }
         return entry;
       });
       body.replaceChildren(...rows);list.hidden=!rows.length;status.textContent=rows.length?'':'No finished scores yet.';

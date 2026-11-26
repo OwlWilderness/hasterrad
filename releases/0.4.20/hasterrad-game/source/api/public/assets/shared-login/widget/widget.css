@@ -1,0 +1,33 @@
+:host { display:block; color-scheme:dark; max-inline-size:100%; min-inline-size:0; }
+*, *::before, *::after { box-sizing:border-box; }
+[hidden] { display:none !important; }
+.panel {
+  background:var(--radsigdor-bg,#0c1515); color:var(--radsigdor-text,#e0eee8);
+  border:1px solid var(--radsigdor-border,#47625a); border-radius:var(--radsigdor-radius,10px);
+  font: .875rem/1.45 var(--radsigdor-font,ui-monospace,SFMono-Regular,Consolas,monospace);
+  padding:.75rem; min-inline-size:0;
+}
+.caption { color:var(--radsigdor-accent,#97eac3); font-weight:700; font-size:.75rem; letter-spacing:.13em; }
+.methods { display:flex; flex-wrap:wrap; gap:.5rem; margin-block:.55rem; }
+.tile { display:grid; justify-items:start; align-content:start; flex:0 1 auto; min-inline-size:0; row-gap:.16rem; }
+.tile > span { font-size:.72rem; overflow-wrap:anywhere; }
+.tile > span:last-child,.method { color:var(--radsigdor-muted,#a9c1b7); }
+.tile > span[data-availability="pending-approval"] { color:var(--radsigdor-pending,#ffd78b); }
+button {
+  min-inline-size:44px; min-block-size:44px; max-inline-size:100%;
+  border:1px solid var(--radsigdor-border,#47625a); border-radius:.35rem;
+  background:transparent; color:inherit; font:inherit; padding:.35rem .65rem;
+  cursor:pointer; text-align:start; overflow-wrap:anywhere; touch-action:manipulation;
+}
+button:disabled { cursor:default; }
+button:disabled img { opacity:.62; }
+button:enabled:hover { border-color:var(--radsigdor-accent,#97eac3); }
+button:focus-visible,.status:focus-visible { outline:2px solid var(--radsigdor-focus,#a5fbd1); outline-offset:2px; }
+.tile button { display:grid; place-items:center; inline-size:44px; padding:0; }
+img { display:block; object-fit:contain; flex:none; }
+.status { margin:.5rem 0 0; color:var(--radsigdor-muted,#a9c1b7); }
+.identity { display:grid; margin-block:.25rem; gap:.15rem; }
+.name { font-size:1rem; font-weight:700; overflow-wrap:anywhere; white-space:pre-wrap; unicode-bidi:isolate; }
+.method { font-size:.75rem; }
+.actions { display:flex; flex-wrap:wrap; gap:.5rem; }
+.actions button { display:inline-flex; align-items:center; gap:.5rem; margin-block-start:.5rem; }

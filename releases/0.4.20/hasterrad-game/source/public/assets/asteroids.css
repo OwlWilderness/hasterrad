@@ -152,6 +152,8 @@ kbd { font: inherit; border: 1px solid #4a554e; padding: 3px 5px; margin-right: 
 .score-table td { color:#e4f1e9; border-top:1px solid #2a3b30; }
 .score-table tbody tr:nth-child(even) { background:#121e17; }
 #personal-history-status:empty, #leaderboard-status:empty { display:none; }
+#personal-history .score-table { min-inline-size:10rem; }
+#personal-history .score-table :is(th, td) { padding:5px 12px; font-size:12px; line-height:16px; white-space:nowrap; }
 @media (min-width:701px) { #personal-history { order:1; } }
 @media (max-width:700px) { .score-panels { flex-direction:column; align-items:center; } }
 .leaderboard li { padding:3px 0; font-size:11px; line-height:1.5; }

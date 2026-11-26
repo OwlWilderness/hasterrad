@@ -86,7 +86,7 @@ for(const [mirror,index] of [['public',0],['api/public',1]])test(`Remilia displa
    await checkIds();
    // The score store accepts the canonical Remilia issuer, not the loopback realm.
    await wait(`!document.querySelector('#personal-history').hidden && /Score history unavailable/.test(document.querySelector('#personal-history-status').textContent)`);
-   assert.deepEqual(await run(`[...document.querySelectorAll('#personal-history th')].map(el=>el.textContent)`),['Date','Score','Level']);
+   assert.deepEqual(await run(`[...document.querySelectorAll('#personal-history th')].map(el=>el.textContent)`),['Score','Level']);
    assert.equal(await run(`document.querySelector('#eth-chart').hasAttribute('hidden') && !performance.getEntriesByType('resource').some(r=>new URL(r.name).pathname.startsWith('/api/eth-market'))`),true,'Remilia session does not activate the ETH market');
   const point=`(()=>{const n=${chat}.firstElementChild,r=n.getBoundingClientRect(),s=getComputedStyle(n);return [r.left,r.top,s.transform,s.animationDelay];})()`;
   assert.equal(await run(`${chat}.childElementCount`),width>700?6:3,'bounded number of groups');

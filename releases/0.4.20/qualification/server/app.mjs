@@ -9,6 +9,8 @@ export async function createApp(options={}) {
   const origin=options.origin??'https://hasterrad.quantumtekh.com',dev=options.dev===true;
   const publicUrl=validateOrigin(origin,dev);requireAuth(!dev||loopback(publicUrl.hostname),500,'dev_requires_loopback_origin');const cookieName=dev?'hasterrad_dev_session':'__Host-hasterrad_session';
   const burnerWalletMode=options.burnerWalletMode??'disabled';requireAuth(['disabled','localNetworksOnly','allNetworks'].includes(burnerWalletMode),500,'invalid_burner_wallet_mode');
+  const sharedModule=options.sharedLogin?await import('./shared-login.mjs'):null;
+  const shared=sharedModule?.configureSharedLogin(options.sharedLogin,dev);
   const store=new Store(options.dbPath??'private/auth.sqlite',options.clock);
   const market=createEthMarket(options.ethMarketOrigin,{clock:options.clock,fetcher:options.ethMarketFetch});
   const scoreModule=options.scoreDbPath?await import('./scores.mjs'):null;
@@ -16,7 +18,7 @@ export async function createApp(options={}) {
   const providers={urbit:false,remilianet:false,wallet:false};
   const wallet={chainId:1,projectId:null,rpcUrl:null,burnerWalletMode};
   const cookie=(res,token)=>res.setHeader('Set-Cookie',`${cookieName}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400${dev?'':'; Secure'}`);
-  const shape=row=>({authenticated:!!row.user,csrf:row.csrf,user:row.user?JSON.parse(row.user):null,providers:{...providers},wallet:{...wallet},ethMarket:!!market,...(row.user?{expiresAt:new Date(row.expires).toISOString()}: {})});
+  const shape=row=>{const user=row.user?JSON.parse(row.user):null;if(user?.provider==='radsigdor')delete user.sharedBinding;return {authenticated:!!user,csrf:row.csrf,user,providers:{...providers},wallet:{...wallet},ethMarket:!!market,...(shared?{sharedLogin:true}:{}),...(user?{expiresAt:new Date(row.expires).toISOString()}: {})};};
   const json=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
   const readCookie=req=>{const pairs=(req.headers.cookie??'').split(';').map(x=>x.trim()).filter(x=>x.startsWith(cookieName+'='));return pairs.length===1?pairs[0].slice(cookieName.length+1):undefined;};
   const bindSession=(req,row)=>{const value=req.headers['x-csrf-token'];requireAuth(typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(row.csrf)&&timingSafeEqual(Buffer.from(value),Buffer.from(row.csrf)),403,'csrf_failed');};
@@ -28,6 +30,7 @@ export async function createApp(options={}) {
   if(options.urbit) {const {urbitHandler}=await import('./urbit.mjs');handlers.push(await urbitHandler(context));}
   if(options.oidc) {const {oidcHandler}=await import('./oidc.mjs');handlers.push(await oidcHandler(context));}
   if(options.wallet) {const {walletHandler}=await import('./wallet.mjs');handlers.push(await walletHandler(context));}
+  if(shared)handlers.push(sharedModule.sharedLoginHandler(context,shared));
   if(scores)handlers.push(scoreModule.scoreHandler(context,scores));
   if(options.staticDir) {const {staticHandler}=await import('./static.mjs');handlers.push(staticHandler(options.staticDir,{connectOrigins:options.connectOrigins,inlineStyles:options.inlineStyles}));}
   const server=http.createServer(async(req,res)=>{
@@ -40,7 +43,10 @@ export async function createApp(options={}) {
       requireAuth(req.headers.host===(shipCallback?new URL(options.urbit.publicOrigin).host:publicUrl.host),421,'misdirected_request');
       requireAuth(!req.headers['x-forwarded-host']&&!req.headers['x-forwarded-proto'],421,'untrusted_forwarded_headers');
       if(store.clock()-lastPrune>=60000){store.prune();lastPrune=store.clock();}
-      const token=readCookie(req),row=store.lookup(token);
+      const token=readCookie(req);let row=store.lookup(token);
+      if(row?.user&&!row.revoked){const user=JSON.parse(row.user);if(user.provider==='radsigdor'&&(!shared||user.sharedBinding!==shared.binding)){
+        store.run('UPDATE sessions SET revoked=1 WHERE id=?',row.id);row=store.lookup(token);
+      }}
       const tick=req.method==='GET'&&url.pathname==='/api/eth-market/tick';
       const trades=req.method==='GET'&&url.pathname==='/api/eth-market/trades';
       // High-rate authenticated display polling must not spend the shared game/proxy IP budget.

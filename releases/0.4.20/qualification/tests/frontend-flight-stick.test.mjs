@@ -60,10 +60,26 @@ function flight({scoreAdapter=null,stopAfter=0,captureFails=false}={}){
   const action=(button,name,id=2)=>element(button).fire(name,{pointerId:id});
   const key=(name,code)=>handlers.get(name)?.({code,target:{tagName:'BODY'},repeat:false,preventDefault(){}});
   return {pointer,action,key,step,inputs,element,
+    elapse:ms=>{now+=ms;},
     interrupt:(name,hidden=false)=>{document.hidden=hidden;handlers.get(name)?.({});},
     outside:(name,pointerId)=>handlers.get(name)?.({pointerId,target:element('space')}),
     relayout:height=>{canvasHeight=height;canvasObserver?.();},
     snapshot:()=>sandbox.AsteroidsDebug.snapshot()};
+}
+
+for (const resume of ['pause', 'start']) for (const renderWhilePaused of [true, false]) {
+  test(`${resume} resumes with only active fixed steps (paused rendering: ${renderWhilePaused})`,()=>{
+    const f=flight();
+    f.step();
+    f.element('pause').fire('click');
+    const before=f.inputs.length;
+    if(renderWhilePaused) for(let i=0;i<180;i++)f.step();
+    else f.elapse(3060);
+    assert.equal(f.inputs.length,before,'paused frames must not step the game');
+    f.element(resume).fire('click');
+    f.step();
+    assert.equal(f.inputs.length-before,2,'17ms of resumed flight must take two 120Hz steps');
+  });
 }
 
 test('canvas backing tracks a mobile viewport relayout without a window resize event',()=>{
